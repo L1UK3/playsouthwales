@@ -278,17 +278,35 @@ async def get_cp(year: int = 2027) -> None:
         ],
     }
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            f"https://pokedata.ovh/{year}/api/", json=payload, timeout=20.0
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                f"https://pokedata.ovh/{year}/api/", json=payload, timeout=20.0
+            )
+            response.raise_for_status()
+            data = response.json()
+    except Exception as e:
+        logger.error("Failed to fetch CP from Pokedata: %r", e)
+        return
+
+    if not isinstance(data, list):
+        logger.error(
+            "Unexpected CP response type %s: %.200s", type(data).__name__, data
         )
-        data = response.json()
+        return
 
     for item in data:
+        if not isinstance(item, dict) or not item.get("name"):
+            logger.warning("Skipping malformed CP item: %.200s", item)
+            continue
+        points = item.get("points")
+        if points is None:
+            logger.warning("No CP returned for player %s", item["name"])
+            continue
         try:
-            supabase.table("welsh_players").update(
-                {"cp": item.get("points")}
-            ).eq("name", item["name"]).execute()
+            supabase.table("welsh_players").update({"cp": points}).eq(
+                "name", item["name"]
+            ).execute()
         except Exception as e:
             logger.error(
                 "Failed to update CP for player %s: %s", item["name"], e
