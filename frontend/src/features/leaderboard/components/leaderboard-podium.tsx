@@ -125,7 +125,7 @@ const LeaderboardPodium = ({
                         key={ranking.userId}
                         role="listitem"
                         aria-label={itemLabel}
-                        className="flex flex-col items-center min-[993px]:h-full min-[993px]:justify-end"
+                        className="flex min-w-0 max-w-40 flex-1 basis-0 flex-col items-center min-[993px]:h-full min-[993px]:justify-end"
                     >
                         {/* Rank badge */}
                         <div className="relative mb-2" aria-hidden="true">
@@ -154,7 +154,7 @@ const LeaderboardPodium = ({
                         {/* Name */}
                         <span
                             className={classNames(
-                                'max-w-28 truncate text-center font-medium',
+                                'max-w-full text-balance break-words text-center font-medium leading-tight',
                                 textSize
                             )}
                             title={displayName}
