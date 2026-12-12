@@ -254,6 +254,53 @@ async def sync_pokedata() -> dict[str, Any]:
     }
 
 
+CP_BATCH_SIZE = 20
+CP_TIMEOUT = httpx.Timeout(90.0, connect=15.0)
+
+
+async def _fetch_cp_batch(
+    client: httpx.AsyncClient,
+    year: int,
+    payload: dict[str, Any],
+    *,
+    max_retries: int = 3,
+    retry_delay: float = 3.0,
+) -> list[dict[str, Any]]:
+    """POST one batch of players to Pokédata, retrying on failure."""
+    import asyncio
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = await client.post(
+                f"https://pokedata.ovh/{year}/api/",
+                json=payload,
+                timeout=CP_TIMEOUT,
+            )
+            response.raise_for_status()
+            data = response.json()
+        except Exception as e:
+            logger.warning(
+                "CP fetch attempt %d/%d failed: %s %r",
+                attempt,
+                max_retries,
+                type(e).__name__,
+                e,
+            )
+        else:
+            if isinstance(data, list):
+                return data
+            logger.error(
+                "Unexpected CP response type %s: %.200s",
+                type(data).__name__,
+                data,
+            )
+            return []
+        if attempt < max_retries:
+            await asyncio.sleep(retry_delay * attempt)
+    logger.error("Failed to fetch CP batch after %d attempts", max_retries)
+    return []
+
+
 async def get_cp(year: int = 2027) -> None:
     """Fetch Welsh player CP from Pokédata and update Supabase."""
     settings = get_settings()
@@ -264,38 +311,26 @@ async def get_cp(year: int = 2027) -> None:
     if not players:
         return
 
-    payload = {
-        "APIKEY": settings.pokedata_key,
-        "players": [
-            {
-                "name": player["name"],
-                "game": "tcg",
-                "division": "master",
-                "product": "tcg",
-                "country": "GBR",
+    results: list[dict[str, Any]] = []
+    async with httpx.AsyncClient() as client:
+        for start in range(0, len(players), CP_BATCH_SIZE):
+            batch = players[start : start + CP_BATCH_SIZE]
+            payload = {
+                "APIKEY": settings.pokedata_key,
+                "players": [
+                    {
+                        "name": player["name"],
+                        "game": "tcg",
+                        "division": "master",
+                        "product": "tcg",
+                        "country": "GBR",
+                    }
+                    for player in batch
+                ],
             }
-            for player in players
-        ],
-    }
+            results.extend(await _fetch_cp_batch(client, year, payload))
 
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"https://pokedata.ovh/{year}/api/", json=payload, timeout=20.0
-            )
-            response.raise_for_status()
-            data = response.json()
-    except Exception as e:
-        logger.error("Failed to fetch CP from Pokedata: %r", e)
-        return
-
-    if not isinstance(data, list):
-        logger.error(
-            "Unexpected CP response type %s: %.200s", type(data).__name__, data
-        )
-        return
-
-    for item in data:
+    for item in results:
         if not isinstance(item, dict) or not item.get("name"):
             logger.warning("Skipping malformed CP item: %.200s", item)
             continue
