@@ -107,21 +107,23 @@ class BackgroundScheduler:
         return bool(res.data)
 
     async def _run_hourly(self) -> None:
-        """Run the hourly background sync."""
-        try:
-            logger.info("[Scheduler] Running hourly background sync...")
-            from app.web.pokedata import get_cp, sync_pokedata
+        """Run the hourly background syncs, each isolated from the other."""
+        logger.info("[Scheduler] Running hourly background sync...")
+        from app.web.pokedata import get_cp, sync_pokedata
 
+        try:
             res_pokedata = await sync_pokedata()
             logger.info(
                 f"[Scheduler] Hourly pokedata sync completed: {res_pokedata}"
             )
+        except Exception as e:
+            logger.error(f"[Scheduler] Error in hourly pokedata sync: {e}")
 
+        try:
             await get_cp()
             logger.info("[Scheduler] Hourly CP sync completed")
-
         except Exception as e:
-            logger.error(f"[Scheduler] Error in hourly background sync: {e}")
+            logger.error(f"[Scheduler] Error in hourly CP sync: {e}")
 
     async def _run_daily(self) -> None:
         """Run the daily background sync."""
